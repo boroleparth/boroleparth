@@ -1,0 +1,6 @@
+*.gb
+*.gb.ram
+*.sav
+states/
+PAUSE
+__pycache__/
