@@ -7,6 +7,8 @@ Each step: screenshot → prompt → model returns JSON → buttons pressed → 
 - `agent.py` – main loop, save states, pause/stop.
 - `emulator.py` – PyBoy wrapper (buttons, screenshots, save states).
 - `llm.py` – the only file that talks to Ollama. Swap models/providers here.
+- `state.py` – reads position, map, battle, party, badges and on-screen text from RAM.
+- `game_data.py` – map/Pokémon/character tables from the pret/pokered disassembly.
 - `check_setup.py` – checks that everything is installed and working.
 
 ## How it runs on your PC
@@ -49,6 +51,14 @@ python agent.py --resume      # continue from the last autosave
 python agent.py --model qwen3.5:4b
 ```
 Options: `--speed N` (0 = unlimited, 1 = real time), `--autosave-every N`, `--rom PATH`.
+
+## Check the state reader
+```
+python state.py            # from states/start.state
+python state.py --resume   # from states/autosave.state
+```
+You play in the window (arrows, A = A, S = B, Enter = Start, Backspace = Select).
+The terminal prints the state each time it changes. Compare it with the screen.
 
 ## Pause and stop
 - **Pause:** create an empty file named `PAUSE` in this folder (Windows: `type nul > PAUSE`, Linux: `touch PAUSE`). Delete it to continue.

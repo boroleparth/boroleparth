@@ -12,6 +12,7 @@ import time
 
 from emulator import BUTTONS, Emulator
 from llm import DEFAULT_MODEL, ModelError, ask_model
+from state import format_state, read_state
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_DIR = os.path.join(HERE, "states")
@@ -40,6 +41,8 @@ REPLY_SCHEMA = {
 
 PROMPT = """You are playing Pokemon Red on a Game Boy. The image is the current screen.
 Goal: progress through the game.
+Game state (read from memory, always correct):
+{state}
 Buttons: a (confirm, advance text), b (cancel), start (menu), select, up, down, left, right.
 Last step you pressed: {last_buttons}. The screen {changed}.
 Reply in JSON: "reason" (one short sentence about what you see and want), "buttons" (1-{max} presses, in order)."""
@@ -112,7 +115,9 @@ def run(args):
             step += 1
 
             before = emu.screen_bytes()
+            state = read_state(emu.pyboy)
             prompt = PROMPT.format(
+                state=format_state(state),
                 last_buttons=", ".join(last_buttons) or "nothing yet",
                 changed="changed" if changed else "did NOT change (try something else)",
                 max=MAX_BUTTONS_PER_STEP,
@@ -143,7 +148,8 @@ def run(args):
                 if not window_open:
                     break
 
-            changed = emu.screen_bytes() != before
+            # "Changed" = the screen or the game state moved on.
+            changed = emu.screen_bytes() != before or read_state(emu.pyboy) != state
             last_buttons = buttons
             print(f"[step {step}] {seconds:.1f}s | {reply.get('reason', '')!r} -> "
                   f"{' '.join(buttons)} | screen {'changed' if changed else 'UNCHANGED'}")
