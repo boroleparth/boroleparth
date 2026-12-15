@@ -4,3 +4,4 @@
 states/
 PAUSE
 __pycache__/
+.venv/

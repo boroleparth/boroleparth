@@ -10,7 +10,8 @@ import json
 import urllib.error
 import urllib.request
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
+OLLAMA_HOST = "http://localhost:11434"
+OLLAMA_URL = OLLAMA_HOST + "/api/chat"
 DEFAULT_MODEL = "qwen3.5:9b"
 
 # Context window in tokens. Bigger = more VRAM. 4096 is enough for our small
@@ -68,14 +69,64 @@ def _image_to_base64(image):
     return base64.b64encode(buf.getvalue()).decode()
 
 
+def check_model(model=DEFAULT_MODEL):
+    """Setup check used by check_setup.py. Returns a list of (ok, message).
+    Checks: Ollama is running, the model is downloaded and can see images,
+    it answers with valid JSON, and it fits fully in GPU memory."""
+    from PIL import Image
+
+    results = []
+    try:
+        version = _get("/api/version")["version"]
+        results.append((True, f"Ollama is running (version {version})"))
+    except Exception as e:
+        return [(False, f"Ollama is not reachable at {OLLAMA_HOST} ({e}). Start the Ollama app or run `ollama serve`.")]
+
+    try:
+        info = _post("/api/show", {"model": model})
+    except urllib.error.HTTPError:
+        return results + [(False, f"Model {model} is not downloaded. Run: ollama pull {model}")]
+    caps = info.get("capabilities", [])
+    if caps and "vision" not in caps:
+        results.append((False, f"Model {model} cannot read images (capabilities: {caps})."))
+    else:
+        results.append((True, f"Model {model} is downloaded" + (" and supports images" if caps else "")))
+
+    # A real call with a small image, so the vision part is loaded too and
+    # the memory reading below matches what the agent will use.
+    schema = {"type": "object", "properties": {"number": {"type": "integer"}}, "required": ["number"]}
+    try:
+        reply = ask_model("Reply with number=42.", schema, image=Image.new("RGB", (160, 144)), model=model)
+        results.append((reply.get("number") == 42, f"JSON reply works: {reply}"))
+    except ModelError as e:
+        return results + [(False, f"Model call failed: {e}")]
+
+    loaded = [m for m in _get("/api/ps").get("models", []) if m.get("name") == model or m.get("model") == model]
+    if loaded:
+        size, vram = loaded[0].get("size", 0), loaded[0].get("size_vram", 0)
+        gb = lambda n: f"{n / 1024**3:.1f} GB"
+        if size and vram >= size:
+            results.append((True, f"Model fits fully in GPU memory ({gb(vram)} at {NUM_CTX}-token context)"))
+        else:
+            results.append((False, f"Only {gb(vram)} of {gb(size)} is in GPU memory; the rest runs on CPU (slow). "
+                                   f"Try a smaller model, e.g. --model qwen3.5:4b"))
+    return results
+
+
+def _get(path):
+    with urllib.request.urlopen(OLLAMA_HOST + path, timeout=10) as r:
+        return json.loads(r.read())
+
+
+def _post(path, body):
+    req = urllib.request.Request(OLLAMA_HOST + path, data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read())
+
+
 if __name__ == "__main__":
     import sys
 
-    model = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_MODEL
-    test_schema = {
-        "type": "object",
-        "properties": {"answer": {"type": "string"}, "number": {"type": "integer"}},
-        "required": ["answer", "number"],
-    }
-    print(f"Asking {model} ...")
-    print(ask_model("Reply with answer='hello' and number=42.", test_schema, model=model))
+    for ok, msg in check_model(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_MODEL):
+        print(("OK   " if ok else "FAIL ") + msg)
