@@ -9,6 +9,7 @@ Each step: screenshot → prompt → model returns JSON → buttons pressed → 
 - `llm.py` – the only file that talks to Ollama. Swap models/providers here.
 - `state.py` – reads position, map, battle, party, badges and on-screen text from RAM.
 - `game_data.py` – map/Pokémon/character tables from the pret/pokered disassembly.
+- `WORKING.md` – how the whole project works (design paper).
 - `check_setup.py` – checks that everything is installed and working.
 
 ## How it runs on your PC
