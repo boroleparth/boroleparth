@@ -175,7 +175,7 @@ Each step removes one job the model is bad at, or makes failures visible.
 Every step is written as one line of JSON to a log file: state, prompt, model reply, buttons and
 result. Screenshots are saved periodically. When the agent gets stuck, the log shows exactly
 what it saw and why it chose what it did. This is our main debugging tool, and it is where the
-numbers in Section 8 come from.
+numbers in Section 9 come from.
 
 ### 7.2 Pathfinding (step 4) **[planned]**
 The model will be able to answer `{"action": "walk_to", "x": 3, "y": 7}` instead of a list of
@@ -209,14 +209,10 @@ is delivered", or "door at x=12 y=5 in Pewter doesn't open". The most relevant r
 each prompt, with a hard size cap so the prompt stays within the 4096-token context.
 This is the agent's only long-term memory.
 
-### 7.5 Battle handling (step 7) **[planned]**
-Most battles are routine, so simple rules in code handle them:
-- pick the move with the best expected damage (power × type effectiveness);
-- heal or switch when HP is low;
-- run from wild battles when that helps the current goal.
-
-The model is asked only for harder choices, such as an unfamiliar situation or several reasonable
-options. This saves time (fewer model calls) and avoids the model's weak arithmetic.
+### 7.5 Battle and team strategy (step 7) **[planned]**
+Battles, catching, move choices and party order are handled mostly by code, following a plan
+written in advance. Section 8 gives the full strategy. It is built in four small parts (7a–7d),
+each tested on its own.
 
 ### 7.6 Stuck detection (step 8) **[planned]**
 The agent counts as stuck if position, map and screen haven't changed for N steps, or if the same
@@ -227,7 +223,104 @@ actions keep repeating. It responds in stages:
 
 ---
 
-## 8. How we'll measure progress
+## 8. Game strategy **[planned]**
+
+A 9B model knows Pokémon only roughly and is unreliable on Gen 1 details. So the strategy lives in
+**code and files that we write**, not in the model's head. The model can still override in strange
+situations, but the defaults come from the plan.
+
+### 8.1 Who decides what
+
+| Decision | Decided by | Why |
+|---|---|---|
+| Where to go next (door, building, route) | **Model** picks a destination; code walks there | Needs judgment; walking needs precision |
+| Talking to NPCs, signs, unexpected menus or dialogue | **Model** | Open-ended |
+| Whether the current goal is done | **Code**, from RAM | The model can't judge itself reliably |
+| Which move to use in a normal battle | **Code** (damage calculation) | Pure arithmetic |
+| Heal, switch or run | **Code** (rules) | Clear thresholds |
+| Which wild Pokémon to catch | **Code**, from the team-plan file | A long-term plan decided in advance |
+| How to catch (weaken, put to sleep, throw a ball) | **Code** (rules) | Known formula |
+| Which old move to forget for a new one | **Code** (move scoring) | Comparable numbers |
+| Lead Pokémon before a gym | **Code** (matchup score) | Type chart + levels |
+| Unusual cases (a move does nothing, a puzzle, being lost) | **Model** | Code can't foresee everything |
+
+**Rule of thumb:** anything that can be written down as a formula or a plan goes in code. The
+model handles what is left.
+
+### 8.2 Gen 1 rules the code must get right
+Gen 1 differs from later games, and a model (or a guide written for later games) often gets these wrong:
+- **Physical vs special is decided by the move's type.** Fire, Water, Grass, Electric, Ice,
+  Psychic and Dragon moves use the Special stat; all other types use Attack.
+- **Type chart quirks:** Ghost moves do **nothing** to Psychic types; Bug and Poison are
+  super-effective against each other; Ice is neutral against Fire.
+- **Same-type bonus:** a move matching the user's type does 1.5× damage.
+- **HM moves can't be forgotten.** Once a Pokémon learns Cut, Surf and so on, it keeps it. That is
+  why HMs go on "HM slaves" rather than main fighters.
+- **Using HMs outside battle needs badges:** Flash needs Boulder, Cut needs Cascade, Fly needs
+  Thunder, Strength needs Rainbow, and Surf needs Soul.
+- **Catch chance** improves with a better ball, lower target HP, and a status condition. Sleep and
+  freeze help most, paralysis, burn and poison less.
+- **Pressing B during evolution cancels it.** The code never presses B on that screen.
+
+**No hand-typed tables.** The code will read the game's own data from the ROM: every move's
+power, type and accuracy, the type chart, and Pokémon base stats and types. The locations come from
+`pokered.sym`, the same way as the RAM addresses in Section 4. That way the numbers are exactly
+what the game uses.
+
+### 8.3 Starter and team plan
+- **Starter: Bulbasaur.** Grass beats or resists the first two gyms (Brock is Rock/Ground,
+  Misty is Water), which are the hardest early walls. Charmander is the hard mode for this reason.
+- **Team-plan file.** A file we write lists target species, where to catch them, by which goal,
+  and which Pokémon carries which HM. An example plan:
+
+  | Role | Candidate | Where |
+  |---|---|---|
+  | Main fighter | Bulbasaur line | Starter |
+  | Coverage | Nidoran♂ line, or a Pidgey line | Route 22 / Route 1 |
+  | HM slave (Cut, Flash) | an early Pokémon that can learn them, e.g. Oddish or Paras | Routes 24–25 / Mt. Moon |
+  | Surf | Lapras | Gift in Silph Co. |
+
+  The goal list (7.3) then includes entries like "catch Nidoran♂ on Route 22", checked from the party in RAM.
+- **Gym leaders' main types,** for matchups and grinding targets: Brock Rock, Misty Water,
+  Surge Electric, Erika Grass, Koga Poison, Sabrina Psychic, Blaine Fire, Giovanni Ground.
+
+### 8.4 In battle (code)
+1. **Move choice (7a).** For each move with PP left, compute expected damage:
+   power × same-type bonus × type effectiveness × accuracy, scaled by the attacker's Attack or
+   Special against the defender's Defense or Special. Pick the highest.
+2. **Heal, switch, run (7b).**
+   - Use a Potion when HP drops below about 30% and the fight is worth continuing.
+   - Switch when the active Pokémon has a bad type matchup and a party member is clearly better.
+   - Run from wild battles that don't serve the current goal.
+3. **Catching (7c).** If the wild Pokémon is on the team plan:
+   - weaken it with weak moves, without making it faint;
+   - put it to sleep or paralyze it if we have a move for that;
+   - throw the best ball we own;
+   - repeat until caught.
+
+### 8.5 Outside battle (code, 7d)
+- **New move offered:** keep the best-scoring set of four (strong same-type moves plus type
+  coverage), never trying to replace an HM.
+- **Evolution:** always let it happen.
+- **Before a gym:** reorder the party so the best matchup against the leader's type leads, and
+  grind until the team is near the leader's levels.
+- **Healing:** go to the nearest Pokémon Center when total HP or PP is low.
+- **Shopping:** keep a minimum stock of Poké Balls and Potions.
+
+### 8.6 Build order
+Strategy needs steps 3–6 first (logging, pathfinding, goals, notes). Step 7 is then built in four
+parts, each tested on its own:
+
+| Part | What | Test |
+|---|---|---|
+| 7a | Read moves, types and stats from the ROM; pick the best move | Compare its choice with the type chart in a few battles |
+| 7b | Heal, switch and run rules | Battles from a low-HP save state |
+| 7c | Catching + team-plan file | Catch a planned species from a save state in tall grass |
+| 7d | Move learning, evolution, party order | Level-up and pre-gym save states |
+
+---
+
+## 9. How we'll measure progress
 
 Because the model is fixed, we judge changes to prompts, tools and memory by these numbers, all
 taken from the logs:
@@ -244,7 +337,7 @@ A change is kept only if it improves these numbers, measured from the same start
 
 ---
 
-## 9. Limitations and risks
+## 10. Limitations and risks
 
 - **Small model:** a 9B model will make odd choices. The tools reduce how often that matters, but
   can't remove it.
@@ -258,7 +351,7 @@ A change is kept only if it improves these numbers, measured from the same start
 
 ---
 
-## 10. Status and next steps
+## 11. Status and next steps
 
 | Step | Part | Status |
 |---|---|---|
@@ -268,7 +361,7 @@ A change is kept only if it improves these numbers, measured from the same start
 | 4 | Pathfinding (`walk_to`) | planned |
 | 5 | Goal list | planned |
 | 6 | Notes / memory | planned |
-| 7 | Battle rules | planned |
+| 7a–7d | Battle and team strategy (Section 8) | planned |
 | 8 | Stuck detection | planned |
 
 **Immediately next:**
