@@ -27,7 +27,7 @@ Nothing leaves your machine.
    Then download the model: `ollama pull qwen3.5:9b`
 4. **Get this folder, make a virtual environment and install the packages:**
    ```
-   git clone -b claude/brave-curie-nc7nrq https://github.com/boroleparth/boroleparth.git
+   git clone https://github.com/boroleparth/boroleparth.git
    cd boroleparth/pokemon-agent
    python -m venv .venv
    .venv\Scripts\activate        (Windows)
@@ -40,6 +40,12 @@ Nothing leaves your machine.
    It checks Python, packages, the ROM, the emulator, the GPU, Ollama, the model,
    image support, JSON replies, and whether the model fits fully in GPU memory.
    If the last check fails, use the smaller model: `ollama pull qwen3.5:4b`, then add `--model qwen3.5:4b`.
+
+## Windows shortcut (no typing)
+Double-click these in the `pokemon-agent` folder:
+- `setup.bat` – creates the virtual environment, installs the packages and runs `check_setup.py` (run once, or again any time).
+- `check_state.bat` – opens the game so you can play by hand and watch the state printout.
+- `run_agent.bat` – runs the agent until you press Ctrl+C.
 
 ## Run
 ```
